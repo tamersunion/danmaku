@@ -34,8 +34,11 @@ type managedUserPage struct {
 func toManagedUser(user domain.User, casEnabled bool) managedUser {
 	provider := "local"
 	displayName := user.Name
-	if user.CASSubject != nil {
+	if user.CASSubject != nil || user.IdentityProvider == "oidc" {
 		provider = "cas"
+		if user.IdentityProvider == "oidc" {
+			provider = "oidc"
+		}
 		if user.CASDisplayName != nil && strings.TrimSpace(*user.CASDisplayName) != "" {
 			displayName = *user.CASDisplayName
 		}
@@ -120,7 +123,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]managedUser, 0, len(page.List))
 	for _, user := range page.List {
-		items = append(items, toManagedUser(user, s.config.CAS.Enabled))
+		items = append(items, toManagedUser(user, s.config.ExternalAuth()))
 	}
 	s.writeJSON(w, http.StatusOK, success(managedUserPage{Total: page.Total, List: items}))
 }
@@ -135,12 +138,12 @@ func (s *Server) getManagedUser(w http.ResponseWriter, r *http.Request, id int) 
 		s.writeManagedUserError(w, http.StatusNotFound, "用户不存在")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, success(toManagedUser(*user, s.config.CAS.Enabled)))
+	s.writeJSON(w, http.StatusOK, success(toManagedUser(*user, s.config.ExternalAuth())))
 }
 
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
-	if s.config.CAS.Enabled {
-		s.writeManagedUserError(w, http.StatusConflict, "CAS 已启用，用户应在首次 CAS 登录时自动同步")
+	if s.config.ExternalAuth() {
+		s.writeManagedUserError(w, http.StatusConflict, "单点登录已启用，用户在首次登录时自动同步")
 		return
 	}
 	var request struct {
@@ -165,7 +168,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		s.handleManagedUserError(w, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, success(toManagedUser(*user, s.config.CAS.Enabled)))
+	s.writeJSON(w, http.StatusOK, success(toManagedUser(*user, s.config.ExternalAuth())))
 }
 
 func (s *Server) updateManagedUser(w http.ResponseWriter, r *http.Request, current session, id int) {
@@ -200,8 +203,8 @@ func (s *Server) updateManagedUser(w http.ResponseWriter, r *http.Request, curre
 		s.writeManagedUserError(w, http.StatusConflict, "不能修改自己的角色")
 		return
 	}
-	if s.config.CAS.Enabled && (request.Name != nil || request.Password != nil || request.Email != nil) {
-		s.writeManagedUserError(w, http.StatusConflict, "CAS 已启用，用户资料只能从 CAS 同步")
+	if s.config.ExternalAuth() && (request.Name != nil || request.Password != nil || request.Email != nil) {
+		s.writeManagedUserError(w, http.StatusConflict, "用户资料由身份服务同步")
 		return
 	}
 	input := store.UserUpdate{
@@ -222,7 +225,7 @@ func (s *Server) updateManagedUser(w http.ResponseWriter, r *http.Request, curre
 		s.handleManagedUserError(w, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, success(toManagedUser(*updated, s.config.CAS.Enabled)))
+	s.writeJSON(w, http.StatusOK, success(toManagedUser(*updated, s.config.ExternalAuth())))
 }
 
 func managedRole(value string) (int, bool) {
@@ -300,7 +303,7 @@ func (s *Server) handleManagedUserError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrUserNameConflict):
 		s.writeManagedUserError(w, http.StatusConflict, "用户名已存在")
 	case errors.Is(err, store.ErrCASProfileReadOnly):
-		s.writeManagedUserError(w, http.StatusConflict, "CAS 用户资料只能从 CAS 同步")
+		s.writeManagedUserError(w, http.StatusConflict, "用户资料由身份服务同步")
 	default:
 		s.writeError(w, err)
 	}

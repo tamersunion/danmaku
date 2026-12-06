@@ -376,6 +376,9 @@ func schemaStatements() []string {
 		`ALTER TABLE "Video" ADD COLUMN IF NOT EXISTS "Name" character varying(200) NULL`,
 		`ALTER TABLE "Video" ADD COLUMN IF NOT EXISTS "IsDelete" boolean NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "CASSubject" character varying(128) NULL`,
+		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "IdentityProvider" text NOT NULL DEFAULT 'cas'`,
+		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "OIDCSubject" text NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS "UX_User_OIDCSubject" ON "User" ("OIDCSubject") WHERE "OIDCSubject" IS NOT NULL`,
 		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "CASDisplayName" character varying(240) NULL`,
 		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "CASAvatar" text NULL`,
 		`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "Enabled" boolean NOT NULL DEFAULT TRUE`,
@@ -867,7 +870,7 @@ func (p *Postgres) ChangeUserInfo(ctx context.Context, id int, name string, emai
 }
 
 func (p *Postgres) User(ctx context.Context, id int) (*domain.User, error) {
-	user, err := scanUser(p.pool.QueryRow(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar" FROM "User" WHERE "Id"=$1`, id))
+	user, err := scanUser(p.pool.QueryRow(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider" FROM "User" WHERE "Id"=$1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -903,7 +906,7 @@ func (p *Postgres) Users(ctx context.Context, filter UserFilter) (domain.Page[do
 		return domain.Page[domain.User]{}, err
 	}
 	args = append(args, size, (page-1)*size)
-	rows, err := p.pool.Query(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar" FROM "User"`+clause+fmt.Sprintf(` ORDER BY "Id" DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
+	rows, err := p.pool.Query(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider" FROM "User"`+clause+fmt.Sprintf(` ORDER BY "Id" DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return domain.Page[domain.User]{}, err
 	}
@@ -940,7 +943,7 @@ func (p *Postgres) CreateUser(ctx context.Context, input UserCreate) (*domain.Us
 		return nil, err
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	return scanUser(p.pool.QueryRow(ctx, `INSERT INTO "User" ("Name","PassWord","Salt","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime") VALUES ($1,$2,$3,$4,TRUE,NULLIF($5,''),NULLIF($6,''),$7,$7) RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, input.Name, saltedMD5(md5String(input.Password), salt), salt, input.Role, strings.TrimSpace(input.PhoneNumber), strings.TrimSpace(input.Email), now))
+	return scanUser(p.pool.QueryRow(ctx, `INSERT INTO "User" ("Name","PassWord","Salt","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime") VALUES ($1,$2,$3,$4,TRUE,NULLIF($5,''),NULLIF($6,''),$7,$7) RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, input.Name, saltedMD5(md5String(input.Password), salt), salt, input.Role, strings.TrimSpace(input.PhoneNumber), strings.TrimSpace(input.Email), now))
 }
 
 func (p *Postgres) UpdateUser(ctx context.Context, id int, input UserUpdate) (*domain.User, error) {
@@ -954,11 +957,11 @@ func (p *Postgres) UpdateUser(ctx context.Context, id int, input UserUpdate) (*d
 	input.Name = strings.TrimSpace(input.Name)
 	input.Email = strings.TrimSpace(input.Email)
 	input.PhoneNumber = strings.TrimSpace(input.PhoneNumber)
-	if current.CASSubject != nil {
+	if current.CASSubject != nil || current.IdentityProvider == "oidc" {
 		if input.Password != "" || input.Name != current.Name || input.Email != pointerValue(current.Email) || input.PhoneNumber != pointerValue(current.PhoneNumber) {
 			return nil, ErrCASProfileReadOnly
 		}
-		return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Role"=$2,"UpdateTime"=$3 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, id, input.Role, time.Now().UTC().Truncate(time.Millisecond)))
+		return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Role"=$2,"UpdateTime"=$3 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, id, input.Role, time.Now().UTC().Truncate(time.Millisecond)))
 	}
 	if input.Name == "" || len([]rune(input.Name)) > 16 || (input.Password != "" && (len([]rune(input.Password)) < 6 || len([]rune(input.Password)) > 100)) {
 		return nil, fmt.Errorf("invalid user fields")
@@ -973,13 +976,13 @@ func (p *Postgres) UpdateUser(ctx context.Context, id int, input UserUpdate) (*d
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	if input.Password == "" {
-		return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Role"=$3,"PhoneNumber"=NULLIF($4,''),"Email"=NULLIF($5,''),"UpdateTime"=$6 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, id, input.Name, input.Role, input.PhoneNumber, input.Email, now))
+		return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Role"=$3,"PhoneNumber"=NULLIF($4,''),"Email"=NULLIF($5,''),"UpdateTime"=$6 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, id, input.Name, input.Role, input.PhoneNumber, input.Email, now))
 	}
 	salt, err := randomString(12)
 	if err != nil {
 		return nil, err
 	}
-	return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Role"=$3,"PhoneNumber"=NULLIF($4,''),"Email"=NULLIF($5,''),"PassWord"=$6,"Salt"=$7,"UpdateTime"=$8 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, id, input.Name, input.Role, input.PhoneNumber, input.Email, saltedMD5(md5String(input.Password), salt), salt, now))
+	return scanUser(p.pool.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Role"=$3,"PhoneNumber"=NULLIF($4,''),"Email"=NULLIF($5,''),"PassWord"=$6,"Salt"=$7,"UpdateTime"=$8 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, id, input.Name, input.Role, input.PhoneNumber, input.Email, saltedMD5(md5String(input.Password), salt), salt, now))
 }
 
 func (p *Postgres) SetUserEnabled(ctx context.Context, id int, enabled bool) (bool, error) {
@@ -993,6 +996,12 @@ func (p *Postgres) DeleteUser(ctx context.Context, id int) (bool, error) {
 }
 
 func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile, defaultRole int, autoCreate bool) (*domain.User, bool, error) {
+	if profile.Provider == "" {
+		profile.Provider = "cas"
+	}
+	if profile.Provider != "cas" && profile.Provider != "oidc" {
+		return nil, false, ErrCASIdentityConflict
+	}
 	profile.Subject = strings.TrimSpace(profile.Subject)
 	profile.UserName = strings.TrimSpace(profile.UserName)
 	if profile.Subject == "" || profile.UserName == "" || len([]rune(profile.Subject)) > 128 || len([]rune(profile.UserName)) > 16 {
@@ -1014,7 +1023,15 @@ func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile,
 		return nil, false, err
 	}
 
-	user, err := scanUser(tx.QueryRow(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar" FROM "User" WHERE "CASSubject"=$1 LIMIT 1`, profile.Subject))
+	column := `"CASSubject"`
+	if profile.Provider == "oidc" {
+		column = `"OIDCSubject"`
+	}
+	const selectUser = `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider" FROM "User" WHERE `
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "danmaku:identity:"+profile.Provider+":"+profile.Subject); err != nil {
+		return nil, false, err
+	}
+	user, err := scanUser(tx.QueryRow(ctx, selectUser+column+`=$1 FOR UPDATE`, profile.Subject))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, err
 	}
@@ -1040,7 +1057,7 @@ func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile,
 		return user, false, nil
 	}
 
-	user, err = scanUser(tx.QueryRow(ctx, `SELECT "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar" FROM "User" WHERE lower("Name")=lower($1) LIMIT 1`, profile.UserName))
+	user, err = scanUser(tx.QueryRow(ctx, selectUser+`lower("Name")=lower($1) LIMIT 1 FOR UPDATE`, profile.UserName))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, err
 	}
@@ -1048,7 +1065,11 @@ func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile,
 		if !user.Enabled {
 			return nil, false, ErrUserDisabled
 		}
-		if user.CASSubject != nil && *user.CASSubject != profile.Subject {
+		if profile.Provider == "oidc" {
+			if user.CASSubject == nil || user.Name != profile.UserName || user.IdentityProvider == "oidc" {
+				return nil, false, ErrCASIdentityConflict
+			}
+		} else if user.IdentityProvider == "oidc" || (user.CASSubject != nil && *user.CASSubject != profile.Subject) {
 			return nil, false, ErrCASIdentityConflict
 		}
 		user, err = updateCASUser(ctx, tx, user.ID, profile)
@@ -1073,7 +1094,7 @@ func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile,
 		return nil, false, err
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	user, err = scanUser(tx.QueryRow(ctx, `INSERT INTO "User" ("Name","PassWord","Salt","Role","Enabled","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar") VALUES ($1,$2,$3,$4,TRUE,$5,$6,$6,$7,$8,$9) RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, profile.UserName, saltedMD5(randomPassword, salt), salt, defaultRole, nullableString(profile.Email), now, profile.Subject, nullableString(profile.DisplayName), nullableString(profile.Avatar)))
+	user, err = scanUser(tx.QueryRow(ctx, `INSERT INTO "User" ("Name","PassWord","Salt","Role","Enabled","Email","CreateTime","UpdateTime",`+column+`,"CASDisplayName","CASAvatar","IdentityProvider") VALUES ($1,$2,$3,$4,TRUE,$5,$6,$6,$7,$8,$9,$10) RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, profile.UserName, saltedMD5(randomPassword, salt), salt, defaultRole, nullableString(profile.Email), now, profile.Subject, nullableString(profile.DisplayName), nullableString(profile.Avatar), profile.Provider))
 	if err != nil {
 		return nil, false, err
 	}
@@ -1084,12 +1105,15 @@ func (p *Postgres) UpsertCASUser(ctx context.Context, profile domain.CASProfile,
 }
 
 func updateCASUser(ctx context.Context, tx pgx.Tx, id int, profile domain.CASProfile) (*domain.User, error) {
-	return scanUser(tx.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Email"=$3,"CASSubject"=$4,"CASDisplayName"=$5,"CASAvatar"=$6,"UpdateTime"=$7 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar"`, id, profile.UserName, nullableString(profile.Email), profile.Subject, nullableString(profile.DisplayName), nullableString(profile.Avatar), time.Now().UTC().Truncate(time.Millisecond)))
+	if profile.Provider == "oidc" {
+		return scanUser(tx.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Email"=$3,"OIDCSubject"=$4,"CASDisplayName"=$5,"CASAvatar"=$6,"UpdateTime"=$7,"IdentityProvider"='oidc' WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, id, profile.UserName, nullableString(profile.Email), profile.Subject, nullableString(profile.DisplayName), nullableString(profile.Avatar), time.Now().UTC().Truncate(time.Millisecond)))
+	}
+	return scanUser(tx.QueryRow(ctx, `UPDATE "User" SET "Name"=$2,"Email"=$3,"CASSubject"=$4,"CASDisplayName"=$5,"CASAvatar"=$6,"UpdateTime"=$7 WHERE "Id"=$1 RETURNING "Id","Name","Role","Enabled","PhoneNumber","Email","CreateTime","UpdateTime","CASSubject","CASDisplayName","CASAvatar","IdentityProvider"`, id, profile.UserName, nullableString(profile.Email), profile.Subject, nullableString(profile.DisplayName), nullableString(profile.Avatar), time.Now().UTC().Truncate(time.Millisecond)))
 }
 
 func scanUser(row pgx.Row) (*domain.User, error) {
 	var user domain.User
-	if err := row.Scan(&user.ID, &user.Name, &user.Role, &user.Enabled, &user.PhoneNumber, &user.Email, &user.CreateTime, &user.UpdateTime, &user.CASSubject, &user.CASDisplayName, &user.CASAvatar); err != nil {
+	if err := row.Scan(&user.ID, &user.Name, &user.Role, &user.Enabled, &user.PhoneNumber, &user.Email, &user.CreateTime, &user.UpdateTime, &user.CASSubject, &user.CASDisplayName, &user.CASAvatar, &user.IdentityProvider); err != nil {
 		return nil, err
 	}
 	return &user, nil

@@ -101,7 +101,7 @@ export function ProfilePage() {
                       {sessionRoleLabel(session.role)}
                     </Badge>
                     <Badge variant="outline">
-                      {session.provider === "cas" ? "CAS" : "本地"}
+                      {session.provider === "local" ? "本地" : session.provider.toUpperCase()}
                     </Badge>
                   </div>
                   <p className="truncate text-sm text-muted-foreground">
@@ -115,10 +115,10 @@ export function ProfilePage() {
             )}
           </CardContent>
         </Card>
-        {session.casEnabled ? (
+        {session.externalAuth ? (
           <Card>
             <CardHeader>
-              <CardTitle>CAS 同步已启用</CardTitle>
+              <CardTitle>单点登录同步已启用</CardTitle>
               <CardDescription>
                 账户资料和登录凭据由统一身份服务维护
               </CardDescription>
@@ -128,7 +128,7 @@ export function ProfilePage() {
                 <ShieldCheckIcon />
                 <AlertTitle>本页为只读</AlertTitle>
                 <AlertDescription>
-                  用户名、显示名、邮箱与头像会在每次 CAS
+                  用户名、显示名、邮箱与头像会在每次单点
                   登录时自动同步；密码也不能在本系统修改。如需变更，请前往统一账户中心
                 </AlertDescription>
               </Alert>

@@ -33,12 +33,12 @@ export function AuthBoundary() {
       const options = optionsResponse.data;
       return {
         ...current,
-        casEnabled: options.casEnabled,
+        externalAuth: options.casEnabled || options.oidcEnabled,
         canManageDanmaku:
           current.role === "SuperAdmin" || current.role === "Admin",
         canManageUsers: current.role === "SuperAdmin",
         profileEditable:
-          !options.casEnabled && current.provider !== "cas",
+          !options.casEnabled && !options.oidcEnabled && current.provider === "local",
       };
     },
     staleTime: 60_000,

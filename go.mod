@@ -5,10 +5,13 @@ go 1.25.0
 require (
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/andybalholm/brotli v1.2.3
+	github.com/coreos/go-oidc/v3 v3.16.0
+	github.com/go-jose/go-jose/v4 v4.1.3
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/longbridgeapp/opencc v0.3.13
 	github.com/philippseith/signalr v0.11.0
 	github.com/redis/go-redis/v9 v9.17.3
+	golang.org/x/oauth2 v0.30.0
 	google.golang.org/protobuf v1.36.11
 )
 

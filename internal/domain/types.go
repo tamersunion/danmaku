@@ -118,22 +118,24 @@ type Danmaku struct {
 }
 
 type User struct {
-	ID             int       `json:"id"`
-	Name           string    `json:"name"`
-	Password       *string   `json:"passWord"`
-	Salt           string    `json:"salt"`
-	Role           int       `json:"role"`
-	Enabled        bool      `json:"-"`
-	PhoneNumber    *string   `json:"phoneNumber"`
-	Email          *string   `json:"email"`
-	CreateTime     time.Time `json:"createTime"`
-	UpdateTime     time.Time `json:"updateTime"`
-	CASSubject     *string   `json:"-"`
-	CASDisplayName *string   `json:"-"`
-	CASAvatar      *string   `json:"-"`
+	ID               int       `json:"id"`
+	Name             string    `json:"name"`
+	Password         *string   `json:"passWord"`
+	Salt             string    `json:"salt"`
+	Role             int       `json:"role"`
+	Enabled          bool      `json:"-"`
+	PhoneNumber      *string   `json:"phoneNumber"`
+	Email            *string   `json:"email"`
+	CreateTime       time.Time `json:"createTime"`
+	UpdateTime       time.Time `json:"updateTime"`
+	CASSubject       *string   `json:"-"`
+	IdentityProvider string    `json:"-"`
+	CASDisplayName   *string   `json:"-"`
+	CASAvatar        *string   `json:"-"`
 }
 
 type CASProfile struct {
+	Provider    string
 	Subject     string
 	UserName    string
 	Email       string

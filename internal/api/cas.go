@@ -134,7 +134,7 @@ func localLoginURL(returnTo string) string {
 
 func (s *Server) requireLocalSession(w http.ResponseWriter, r *http.Request) bool {
 	value, ok := s.requestSession(r)
-	if ok && !s.config.CAS.Enabled && value.Provider != "cas" {
+	if ok && !s.config.ExternalAuth() && value.Provider == "local" {
 		return true
 	}
 	http.Error(w, "local authentication required", http.StatusForbidden)

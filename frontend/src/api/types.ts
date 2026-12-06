@@ -1,6 +1,9 @@
 export type ApiResponse<T> = { code: number; data: T };
 
 export type AuthOptions = {
+  defaultLogin: "" | "cas" | "oidc";
+  oidcEnabled: boolean;
+  oidcLoginPath: string;
   casEnabled: boolean;
   defaultCAS: boolean;
   casLoginPath: string;
@@ -14,11 +17,11 @@ export type SessionData = {
   role: "SuperAdmin" | "Admin" | "GeneralUser";
   email?: string;
   avatar?: string;
-  provider: "local" | "cas";
+  provider: "local" | "cas" | "oidc";
 };
 
 export type Session = SessionData & {
-  casEnabled: boolean;
+  externalAuth: boolean;
   canManageDanmaku: boolean;
   canManageUsers: boolean;
   profileEditable: boolean;
@@ -247,7 +250,7 @@ export type ManagedUser = {
   role: "administrator" | "danmaku_manager" | "user";
   superAdmin: boolean;
   enabled: boolean;
-  provider: "local" | "cas";
+  provider: "local" | "cas" | "oidc";
   profileMutable: boolean;
   email?: string | null;
   avatar?: string | null;

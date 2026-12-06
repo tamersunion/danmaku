@@ -32,6 +32,7 @@ const DefaultDandanplayAPIBase = "https://api.danmaku.weeblify.app/ddp/v1"
 const DefaultDandanplaySyncIntervalSeconds = 600
 
 type Config struct {
+	defaultLoginSet  bool
 	Bahamut          CatalogSettings    `json:"bahamut_setting"`
 	Tencent          CatalogSettings    `json:"tencent_setting"`
 	Youku            CatalogSettings    `json:"youku_setting"`
@@ -47,6 +48,51 @@ type Config struct {
 	Iqiyi            IqiyiSettings      `json:"iqiyi_setting"`
 	Redis            RedisSettings      `json:"redis"`
 	CAS              CASSettings        `json:"cas"`
+	OIDC             OIDCSettings       `json:"oidc"`
+	DefaultLogin     string             `json:"default_login"`
+}
+
+type OIDCSettings struct {
+	Enabled         bool   `json:"enabled"`
+	Issuer          string `json:"issuer"`
+	ClientID        string `json:"client_id"`
+	ClientSecret    string `json:"client_secret"`
+	PublicURL       string `json:"public_url"`
+	UsernameClaim   string `json:"username_claim"`
+	AutoCreateUsers bool   `json:"auto_create_users"`
+	DefaultRole     int    `json:"default_role"`
+}
+
+func (cfg Config) ExternalAuth() bool { return cfg.CAS.Enabled || cfg.OIDC.Enabled }
+
+func (cfg Config) validateLogin() error {
+	switch cfg.DefaultLogin {
+	case "":
+	case "cas":
+		if !cfg.CAS.Enabled {
+			return errors.New("default_login cas requires cas.enabled")
+		}
+	case "oidc":
+		if !cfg.OIDC.Enabled {
+			return errors.New("default_login oidc requires oidc.enabled")
+		}
+	default:
+		return errors.New("default_login must be empty, cas or oidc")
+	}
+	o := cfg.OIDC
+	if !o.Enabled {
+		return nil
+	}
+	if o.ClientID == "" || o.UsernameClaim == "" || o.DefaultRole < 1 || o.DefaultRole > 3 {
+		return errors.New("invalid oidc client_id, username_claim or default_role")
+	}
+	for _, raw := range []string{o.Issuer, o.PublicURL} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()))) {
+			return errors.New("oidc issuer and public_url require HTTPS (HTTP allowed on loopback only)")
+		}
+	}
+	return nil
 }
 
 type ListenerSettings struct {
@@ -114,7 +160,7 @@ const (
 
 type CASSettings struct {
 	Enabled               bool   `json:"enabled"`
-	DefaultLogin          bool   `json:"default_login"`
+	DefaultLogin          bool   `json:"default_login"` // Read existing CAS-only configuration files.
 	BaseURL               string `json:"base_url"`
 	ValidationURL         string `json:"validation_url"`
 	ValidationHost        string `json:"validation_host"`
@@ -128,6 +174,7 @@ type CASSettings struct {
 
 func defaults() Config {
 	return Config{
+		OIDC:    OIDCSettings{UsernameClaim: "preferred_username", AutoCreateUsers: true, DefaultRole: 3},
 		Bahamut: DefaultCatalogSettings("bahamut"), Tencent: DefaultCatalogSettings("tencent"), Youku: DefaultCatalogSettings("youku"),
 		KestrelSettings: ListenerSettings{Host: "127.0.0.1", Port: 80},
 		DanmakuSQL:      DatabaseSettings{Host: "127.0.0.1", Port: 5432, PoolSize: 8},
@@ -310,6 +357,14 @@ func Load(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
+	if !cfg.defaultLoginSet {
+		if cfg.CAS.Enabled && cfg.CAS.DefaultLogin {
+			cfg.DefaultLogin = "cas"
+		}
+	}
+	if err := cfg.validateLogin(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -338,6 +393,15 @@ func mergeFile(path string, cfg *Config) error {
 	}
 	if err != nil {
 		return fmt.Errorf("parse config %q: %w", path, err)
+	}
+	var explicit struct {
+		DefaultLogin *string `json:"default_login"`
+	}
+	if err := json.Unmarshal(data, &explicit); err != nil {
+		return err
+	}
+	if explicit.DefaultLogin != nil {
+		cfg.defaultLoginSet = true
 	}
 	return nil
 }

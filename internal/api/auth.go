@@ -31,6 +31,7 @@ type loginSuccessData struct {
 }
 
 type session struct {
+	Issuer      string `json:"iss,omitempty"`
 	UID         int    `json:"uid,omitempty"`
 	User        string `json:"user"`
 	Role        int    `json:"role"`
@@ -83,14 +84,14 @@ func (s *Server) setSession(w http.ResponseWriter, value session, maxAge time.Du
 	if err != nil {
 		return err
 	}
-	secure := s.config.CAS.Enabled && s.config.CAS.CookieSecure
+	secure := (s.config.CAS.Enabled && s.config.CAS.CookieSecure) || (s.config.OIDC.Enabled && strings.HasPrefix(s.config.OIDC.PublicURL, "https://"))
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: signed, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: int(maxAge.Seconds()), Expires: expires})
 	http.SetCookie(w, &http.Cookie{Name: roleCookie, Value: roleName(value.Role), Path: "/", HttpOnly: false, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: int(maxAge.Seconds()), Expires: expires})
 	return nil
 }
 
 func (s *Server) clearSession(w http.ResponseWriter) {
-	secure := s.config.CAS.Enabled && s.config.CAS.CookieSecure
+	secure := (s.config.CAS.Enabled && s.config.CAS.CookieSecure) || (s.config.OIDC.Enabled && strings.HasPrefix(s.config.OIDC.PublicURL, "https://"))
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(1, 0), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 	http.SetCookie(w, &http.Cookie{Name: roleCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(1, 0), Secure: secure, SameSite: http.SameSiteLaxMode})
 	// Remove the former OpenResty CAS session during the cut-over.
@@ -137,6 +138,9 @@ func (s *Server) requestSession(r *http.Request) (session, bool) {
 	if value.Provider == "" {
 		value.Provider = "local"
 	}
+	if value.Provider == "oidc" && (!s.config.OIDC.Enabled || value.Issuer != s.config.OIDC.Issuer) {
+		return session{}, false
+	}
 	return value, true
 }
 
@@ -144,7 +148,10 @@ func (s *Server) authOptions(w http.ResponseWriter, _ *http.Request) {
 	s.noStore(w)
 	s.writeJSON(w, http.StatusOK, success(map[string]any{
 		"casEnabled":     s.config.CAS.Enabled,
-		"defaultCAS":     s.config.CAS.Enabled && s.config.CAS.DefaultLogin,
+		"oidcEnabled":    s.config.OIDC.Enabled,
+		"oidcLoginPath":  oidcPath + "login",
+		"defaultLogin":   s.config.DefaultLogin,
+		"defaultCAS":     s.config.DefaultLogin == "cas",
 		"casLoginPath":   "/cas/login",
 		"localLoginPath": "/login?skipsso=true",
 	}))

@@ -153,7 +153,7 @@ export function UsersPage() {
       label: "来源",
       render: (user) => (
         <Badge variant="outline">
-          {user.provider === "cas" ? "CAS" : "本地"}
+          {user.provider === "local" ? "本地" : user.provider.toUpperCase()}
         </Badge>
       ),
     },
@@ -228,8 +228,8 @@ export function UsersPage() {
                 }
                 title={`删除用户 ${user.name}？`}
                 description={
-                  user.provider === "cas"
-                    ? "该 CAS 用户下次登录时可能重新自动建档；如需阻止登录，请停用该账户"
+                  user.provider !== "local"
+                    ? "该单点登录用户下次登录时可能重新自动建档；如需阻止登录，请停用该账户"
                     : "用户资料将被永久删除"
                 }
                 destructive
@@ -251,7 +251,7 @@ export function UsersPage() {
         title="用户管理"
         description="区分普通用户、弹幕管理员与管理员，并维护账户状态和身份来源"
         action={
-          !session.casEnabled ? (
+          !session.externalAuth ? (
             <UserEditor
               trigger={
                 <Button>
@@ -325,7 +325,7 @@ export function UsersPage() {
               columns={columns}
               rowKey={(user) => String(user.id)}
               emptyTitle="暂无用户"
-              emptyDescription="CAS 用户会在首次成功登录后显示在这里"
+              emptyDescription="单点登录用户会在首次成功登录后显示在这里"
             />
           )}
         </CardContent>
@@ -406,7 +406,7 @@ function UserEditor({
             <DialogDescription>
               {profileMutable
                 ? "维护本地账户资料、登录密码和角色"
-                : "CAS 负责同步用户资料，本页仅维护系统内角色"}
+                : "身份服务负责同步用户资料，本页仅维护系统内角色"}
             </DialogDescription>
           </DialogHeader>
           {detail.isPending && user ? (
@@ -416,7 +416,7 @@ function UserEditor({
               {!profileMutable ? (
                 <Alert>
                   <ShieldCheckIcon />
-                  <AlertTitle>CAS 同步资料</AlertTitle>
+                  <AlertTitle>身份服务同步资料</AlertTitle>
                   <AlertDescription>
                     用户名、显示名、邮箱和头像不可在此修改
                   </AlertDescription>

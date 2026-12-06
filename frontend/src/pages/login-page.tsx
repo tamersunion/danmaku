@@ -29,7 +29,7 @@ import { Spinner } from "@/components/ui/spinner";
 const md5 = md5Module as unknown as (value: string) => string;
 
 function safeRedirect(value: string | null): string {
-  return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
+  return value?.startsWith("/") && !value.startsWith("//") && !/[\\\r\n\t]/.test(value) ? value : "/";
 }
 
 export function LoginPage() {
@@ -46,14 +46,15 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const defaultPath = options.data?.defaultLogin === "oidc" ? options.data.oidcLoginPath : options.data?.defaultCAS ? options.data.casLoginPath : undefined;
 
   useEffect(() => {
-    if (options.data?.casEnabled && options.data.defaultCAS && !skipSSO) {
+    if (defaultPath && !skipSSO) {
       window.location.replace(
-        `${options.data.casLoginPath}?returnTo=${encodeURIComponent(redirect)}`,
+        `${defaultPath}?returnTo=${encodeURIComponent(redirect)}`,
       );
     }
-  }, [options.data, redirect, skipSSO]);
+  }, [defaultPath, redirect, skipSSO]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -73,7 +74,7 @@ export function LoginPage() {
 
   const redirecting =
     options.isPending ||
-    Boolean(options.data?.casEnabled && options.data.defaultCAS && !skipSSO);
+    Boolean(defaultPath && !skipSSO);
   if (redirecting)
     return (
       <main className="grid min-h-svh place-items-center bg-muted/30 px-4">
@@ -143,8 +144,10 @@ export function LoginPage() {
             </Button>
           </form>
         </CardContent>
-        {options.data?.casEnabled ? (
+        {options.data?.casEnabled || options.data?.oidcEnabled ? (
           <CardFooter className="flex flex-col gap-3">
+            {options.data.oidcEnabled ? <Button variant="outline" className="w-full" onClick={() => window.location.assign(`${options.data.oidcLoginPath}?returnTo=${encodeURIComponent(redirect)}`)}><ShieldCheckIcon data-icon="inline-start" />使用 OIDC 登录</Button> : null}
+            {options.data.casEnabled ? (
             <Button
               className="w-full"
               variant="outline"
@@ -154,7 +157,7 @@ export function LoginPage() {
             >
               <ShieldCheckIcon data-icon="inline-start" />
               使用 CAS 登录
-            </Button>
+            </Button>) : null}
             <p className="text-center text-xs text-muted-foreground">
               <KeyRoundIcon className="mr-1 inline" />
               本地登录仅用于应急访问

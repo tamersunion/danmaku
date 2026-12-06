@@ -19,6 +19,7 @@ import (
 )
 
 type Server struct {
+	oidcFlows     oidcFlows
 	catalogs      map[string]*Catalog
 	refresh       *backgroundRefresh
 	config        config.Config
@@ -70,6 +71,7 @@ func New(ctx context.Context, cfg config.Config, repository store.Repository, lo
 	server.animeko.refresh = server.refresh
 	server.mux.HandleFunc("/api/", server.serveAPI)
 	server.mux.HandleFunc("/cas/", server.serveCAS)
+	server.mux.HandleFunc("/api/auth/oidc/", server.serveOIDC)
 	server.mux.HandleFunc("/", server.serveSPA)
 	return server, nil
 }
