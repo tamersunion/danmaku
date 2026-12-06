@@ -94,7 +94,7 @@ func (s *Server) serveOIDC(w http.ResponseWriter, r *http.Request) {
 	// branch only navigates to a fixed page; it cannot create or clear a session.
 	q := r.URL.Query()
 	if path == oidcPath+"callback" && q.Get("state") == logoutReturnState && !q.Has("code") && !q.Has("error") {
-		http.Redirect(w, r, "/login?skipsso=true", http.StatusFound)
+		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

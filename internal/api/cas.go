@@ -46,7 +46,7 @@ func (s *Server) casLogin(w http.ResponseWriter, r *http.Request, callbackPath s
 		return
 	}
 	if s.cas == nil {
-		http.Redirect(w, r, localLoginURL(returnTo), http.StatusFound)
+		http.Redirect(w, r, loginURL(returnTo), http.StatusFound)
 		return
 	}
 	service := s.casServiceURL(callbackPath, returnTo)
@@ -55,7 +55,7 @@ func (s *Server) casLogin(w http.ResponseWriter, r *http.Request, callbackPath s
 
 func (s *Server) casCallback(w http.ResponseWriter, r *http.Request, callbackPath string) {
 	if s.cas == nil {
-		http.Redirect(w, r, localLoginURL(safeReturnTo(r.URL.Query().Get("returnTo"))), http.StatusFound)
+		http.Redirect(w, r, loginURL(safeReturnTo(r.URL.Query().Get("returnTo"))), http.StatusFound)
 		return
 	}
 	returnTo := safeReturnTo(r.URL.Query().Get("returnTo"))
@@ -127,8 +127,8 @@ func safeReturnTo(value string) string {
 	return value
 }
 
-func localLoginURL(returnTo string) string {
-	query := url.Values{"skipsso": []string{"true"}, "redirect": []string{returnTo}}
+func loginURL(returnTo string) string {
+	query := url.Values{"redirect": []string{returnTo}}
 	return "/login?" + query.Encode()
 }
 

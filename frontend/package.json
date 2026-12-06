@@ -1,7 +1,7 @@
 {
   "name": "danmaku-frontend",
   "private": true,
-  "version": "2.14.1",
+  "version": "2.14.2",
   "description": "Modern shadcn/ui console for Danmaku Server",
   "type": "module",
   "scripts": {

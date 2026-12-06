@@ -110,7 +110,7 @@ func TestOIDCLogin(t *testing.T) {
 			}
 			landing := httptest.NewRecorder()
 			server.Handler().ServeHTTP(landing, httptest.NewRequest("GET", oidcPath+"callback?state="+url.QueryEscape(loc.Query().Get("state")), nil))
-			if landing.Code != 302 || landing.Header().Get("Location") != "/login?skipsso=true" || len(landing.Result().Cookies()) != 0 {
+			if landing.Code != 302 || landing.Header().Get("Location") != "/login" || len(landing.Result().Cookies()) != 0 {
 				t.Fatal("unexpected logout landing")
 			}
 		}

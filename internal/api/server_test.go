@@ -1573,3 +1573,13 @@ func waitInvocation(t *testing.T, ctx context.Context, invocation <-chan signalr
 		t.Fatal("SignalR invocation timed out")
 	}
 }
+func TestDisabledCASUsesNormalLogin(t *testing.T) {
+	s := testServer(t, &fakeRepository{})
+	for _, path := range []string{"/cas/login?", "/cas/callback?", "/cas/auth?", "/cas/auth?ticket=test&"} {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path+"returnTo=%2Fvideos", nil))
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "/login?redirect=%2Fvideos" {
+			t.Errorf("%s: %d %q", path, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
