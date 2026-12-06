@@ -68,8 +68,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, success(loginSuccessData{URL: redirect, UID: uid}))
 }
 
-func (s *Server) logout(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	value, ok := s.requestSession(r)
+	s.noStore(w)
 	s.clearSession(w)
+	if ok && value.Provider == "oidc" {
+		s.redirectOIDCLogout(w, r)
+		return
+	}
 	w.Header().Set("Location", "/")
 	w.WriteHeader(http.StatusFound)
 }

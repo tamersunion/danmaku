@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,33 @@ import (
 
 const oidcPath = "/api/auth/oidc/"
 const flowCookie = "DanmakuOIDCFlow"
+const logoutReturnState = "signed-out"
+
+// Use front-channel navigation so Casdoor receives its own browser cookie.
+// No ID/access token or client secret needs to enter browser history.
+func (s *Server) redirectOIDCLogout(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	p, err := s.oidcProvider(ctx)
+	var meta struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if err == nil && p.Claims(&meta) == nil {
+		u, err := url.Parse(meta.EndSession)
+		issuer, _ := url.Parse(s.config.OIDC.Issuer)
+		if err == nil && u.Hostname() != "" && u.User == nil && u.Fragment == "" && (u.Scheme == "https" || (issuer != nil && issuer.Scheme == "http" && u.Scheme == "http" && u.Host == issuer.Host)) {
+			q := u.Query()
+			q.Set("client_id", s.config.OIDC.ClientID)
+			q.Set("post_logout_redirect_uri", strings.TrimRight(s.config.OIDC.PublicURL, "/")+oidcPath+"callback")
+			q.Set("state", logoutReturnState)
+			u.RawQuery = q.Encode()
+			http.Redirect(w, r, u.String(), http.StatusFound)
+			return
+		}
+	}
+	http.Error(w, "已退出弹幕控制台，但无法获取身份服务的退出地址，请到身份服务退出", http.StatusBadGateway)
+}
 
 type oidcFlow struct {
 	browser, nonce, verifier, returnTo string
@@ -60,6 +88,13 @@ func (s *Server) serveOIDC(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	if path != oidcPath+"login" && path != oidcPath+"callback" {
 		http.NotFound(w, r)
+		return
+	}
+	// The registered callback doubles as a landing page after logout. This
+	// branch only navigates to a fixed page; it cannot create or clear a session.
+	q := r.URL.Query()
+	if path == oidcPath+"callback" && q.Get("state") == logoutReturnState && !q.Has("code") && !q.Has("error") {
+		http.Redirect(w, r, "/login?skipsso=true", http.StatusFound)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
